@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { loadConfig } from '../../apps/api/src/platform/config.ts';
+import {
+  hashPassword,
+  SecretBox,
+  signPayload,
+  verifyPassword,
+  verifySignature,
+} from '../../apps/api/src/platform/crypto.ts';
+import { Db } from '../../apps/api/src/platform/db.ts';
+import { createLogger, redact } from '../../apps/api/src/platform/logger.ts';
+import { loadMigrations, migrate } from '../../apps/api/src/platform/migrate.ts';
+import { RateLimiter } from '../../apps/api/src/platform/util.ts';
+import { parse, v } from '../../apps/api/src/platform/validate.ts';
+import { splitCsv } from '../../apps/api/src/modules/catalog/routes.ts';
+
+describe('validation', () => {
+  it('accepts valid input and trims strings', () => {
+    const schema = v.object({ name: v.string(), qty: v.int({ min: 1 }), note: v.optional(v.string()) });
+    assert.deepEqual(parse(schema, { name: '  Iron Gummies ', qty: 3 }), {
+      name: 'Iron Gummies',
+      qty: 3,
+      note: undefined,
+    });
+  });
+
+  it('rejects bad input with the field name', () => {
+    const schema = v.object({ qty: v.int({ min: 1 }) });
+    assert.throws(() => parse(schema, { qty: 0 }), /qty must be at least 1/);
+    assert.throws(() => parse(schema, { qty: 1.5 }), /qty must be a whole number/);
+    assert.throws(() => parse(v.oneOf(['a', 'b'] as const), 'c'), /must be one of/);
+    assert.throws(() => parse(v.email(), 'not-an-email'), /email/);
+  });
+});
+
+describe('crypto', () => {
+  it('hashes and verifies passwords', () => {
+    const hash = hashPassword('Correct-horse-1');
+    assert.ok(hash.startsWith('scrypt$'));
+    assert.equal(verifyPassword('Correct-horse-1', hash), true);
+    assert.equal(verifyPassword('wrong-password-1', hash), false);
+  });
+
+  it('encrypts secrets and detects tampering', () => {
+    const box = new SecretBox('k'.repeat(40), 'test');
+    const sealed = box.encrypt('whsec_abc');
+    assert.equal(box.decrypt(sealed), 'whsec_abc');
+    const parts = sealed.split(':');
+    parts[3] = Buffer.from('tampered').toString('base64url');
+    assert.throws(() => box.decrypt(parts.join(':')));
+    assert.throws(() => new SecretBox('x'.repeat(40), 'test').decrypt(sealed));
+  });
+
+  it('verifies webhook signatures with a timestamp window', () => {
+    const body = '{"id":"evt_1"}';
+    const now = Math.floor(Date.now() / 1000);
+    assert.deepEqual(verifySignature('secret', body, signPayload('secret', body, now), now), {
+      ok: true,
+      timestamp: now,
+    });
+    assert.equal(verifySignature('other', body, signPayload('secret', body, now), now).ok, false);
+    assert.equal(verifySignature('secret', body + ' ', signPayload('secret', body, now), now).ok, false);
+    const stale = verifySignature('secret', body, signPayload('secret', body, now - 600), now);
+    assert.deepEqual(stale, { ok: false, reason: 'timestamp outside tolerance' });
+    assert.equal(verifySignature('secret', body, undefined, now).ok, false);
+  });
+});
+
+describe('config', () => {
+  it('requires a secret key in production and keeps the process alive in setup mode', () => {
+    const config = loadConfig({ NODE_ENV: 'production', HOME: '/home/u' });
+    assert.deepEqual(config.setupProblems, ['UEOP_SECRET_KEY is not set']);
+    assert.equal(config.dataDir, '/home/u/ueop-data');
+    assert.equal(config.trustProxy, true);
+  });
+
+  it('rejects invalid values at startup', () => {
+    assert.throws(() => loadConfig({ PORT: 'abc' }), /PORT/);
+    assert.throws(() => loadConfig({ UEOP_SECRET_KEY: 'short' }), /UEOP_SECRET_KEY/);
+    assert.throws(
+      () => loadConfig({ UEOP_BOOTSTRAP_ADMIN_EMAIL: 'a@b.c', UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'short' }),
+      /12 characters/,
+    );
+  });
+});
+
+describe('logging', () => {
+  it('never writes secrets', () => {
+    const lines: string[] = [];
+    createLogger('info', {}, (line) => lines.push(line)).info('login', {
+      email: 'a@b.c',
+      password: 'p',
+      nested: { apiKey: 'k', token: 't' },
+    });
+    const entry = JSON.parse(lines[0]!);
+    assert.equal(entry.password, '[redacted]');
+    assert.equal(entry.nested.apiKey, '[redacted]');
+    assert.equal(entry.nested.token, '[redacted]');
+    assert.equal(entry.email, 'a@b.c');
+    assert.deepEqual(redact({ authorization: 'Bearer x' }), { authorization: '[redacted]' });
+  });
+});
+
+describe('migrations', () => {
+  it('apply cleanly and refuse edited migrations', () => {
+    const db = new Db(':memory:');
+    const migrations = loadMigrations();
+    assert.equal(migrate(db, undefined, migrations).length, migrations.length);
+    assert.equal(migrate(db, undefined, migrations).length, 0);
+    const edited = migrations.map((m, i) => (i === 0 ? { ...m, checksum: 'different' } : m));
+    assert.throws(() => migrate(db, undefined, edited), /was changed after it was applied/);
+    assert.deepEqual(db.all('PRAGMA foreign_key_check'), []);
+    db.close();
+  });
+
+  it('roll back a failed transaction completely', () => {
+    const db = new Db(':memory:');
+    db.exec('CREATE TABLE t (x INTEGER CHECK (x >= 0))');
+    assert.throws(() =>
+      db.tx(() => {
+        db.run('INSERT INTO t VALUES (1)');
+        db.run('INSERT INTO t VALUES (-1)');
+      }),
+    );
+    assert.equal(db.get<{ n: number }>('SELECT COUNT(*) n FROM t')!.n, 0);
+    db.close();
+  });
+});
+
+describe('helpers', () => {
+  it('rate limiter blocks after the limit and resets after the window', () => {
+    const limiter = new RateLimiter(2, 1000);
+    assert.equal(limiter.take('k', 0), true);
+    assert.equal(limiter.take('k', 1), true);
+    assert.equal(limiter.take('k', 2), false);
+    assert.equal(limiter.take('k', 1001), true);
+  });
+
+  it('splits CSV lines with quotes', () => {
+    assert.deepEqual(splitCsv('A-1,"Gummies, Iron",30'), ['A-1', 'Gummies, Iron', '30']);
+    assert.deepEqual(splitCsv('"say ""hi""",x'), ['say "hi"', 'x']);
+  });
+});
