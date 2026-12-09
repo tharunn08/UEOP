@@ -1,0 +1,28 @@
+# Prometheus alert rules for business operations, not just infrastructure (plan section 6.7).
+groups:
+  - name: ueop-business
+    rules:
+      - alert: UeopDeadLetters
+        expr: ueop_inbox_dead_letters > 0
+        for: 5m
+        annotations:
+          summary: Website events failed every retry. Open Integrations, fix the cause, replay.
+      - alert: UeopInboxBacklog
+        expr: ueop_inbox_backlog > 50
+        for: 10m
+        annotations:
+          summary: Website events are piling up. Check the worker heartbeat in /api/health/ready.
+      - alert: UeopOverdueReservations
+        expr: ueop_reservations_overdue > 0
+        for: 10m
+        annotations:
+          summary: Reservations are past expiry; the reservation-expiry job may be stuck.
+      - alert: UeopReconciliationMismatch
+        expr: ueop_reconciliation_last_mismatches > 0
+        annotations:
+          summary: Stock balances disagree with the ledger. Follow the reconciliation runbook.
+      - alert: UeopHighErrorRate
+        expr: sum(rate(ueop_http_requests_total{status=~"5.."}[5m])) / sum(rate(ueop_http_requests_total[5m])) > 0.02
+        for: 5m
+        annotations:
+          summary: More than 2% of requests fail with server errors.

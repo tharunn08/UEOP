@@ -1,0 +1,38 @@
+// Backup and restore from the command line (see docs/runbooks/OPERATIONS.md).
+//   node scripts/backup.mjs                 create an encrypted, verified backup in $UEOP_DATA_DIR/backups
+//   node scripts/backup.mjs list            list backups
+//   node scripts/backup.mjs verify <file>   decrypt and integrity-check a backup
+//   node scripts/backup.mjs restore <file>  write a decrypted copy next to the live database (does not replace it)
+import { join } from 'node:path';
+import { createBackup, listBackups, restoreBackup, verifyBackup } from '../apps/api/src/platform/backup.ts';
+import { loadConfig } from '../apps/api/src/platform/config.ts';
+import { Db } from '../apps/api/src/platform/db.ts';
+
+const config = loadConfig();
+if (!config.secretKey) {
+  console.error('UEOP_SECRET_KEY is required to encrypt or decrypt backups.');
+  process.exit(1);
+}
+const dir = join(config.dataDir, 'backups');
+const [command = 'create', file] = process.argv.slice(2);
+
+if (command === 'create') {
+  const db = new Db(config.databaseFile);
+  const result = createBackup(db, dir, config.secretKey, config.backupRetentionDays);
+  db.close();
+  console.log(JSON.stringify(result, null, 2));
+  process.exit(result.verified ? 0 : 1);
+} else if (command === 'list') {
+  console.table(listBackups(dir));
+} else if (command === 'verify' && file) {
+  console.log(verifyBackup(file, config.secretKey));
+} else if (command === 'restore' && file) {
+  const target = `${config.databaseFile}.restored-${Date.now()}`;
+  restoreBackup(file, target, config.secretKey);
+  console.log(
+    `Decrypted copy written to ${target}.\nStop the app, move the live database aside, rename this file to ${config.databaseFile}, start the app.`,
+  );
+} else {
+  console.error('Usage: node scripts/backup.mjs [create | list | verify <file> | restore <file>]');
+  process.exit(1);
+}

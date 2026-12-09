@@ -1,0 +1,11 @@
+# Scrapes UEOP's /api/metrics. Set the same token as UEOP_METRICS_TOKEN in .env.
+global:
+  scrape_interval: 30s
+scrape_configs:
+  - job_name: ueop
+    metrics_path: /api/metrics
+    authorization:
+      type: Bearer
+      credentials: change-me-metrics-token
+    static_configs:
+      - targets: ['api:3000']

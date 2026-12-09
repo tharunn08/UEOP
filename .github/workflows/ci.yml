@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop, staging, production, 'feature/**', 'bugfix/**', 'hotfix/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Format, types, migrations, tests, build, browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Formatting
+        run: npm run format:check
+      - name: Type check (API, tests, web admin)
+        run: npm run typecheck
+      - name: Database migration safety
+        run: npm run check:migrations
+      - name: Unit and integration tests
+        run: npm test
+      - name: Build immutable artifact
+        run: npm run build
+      - name: Browser smoke test (desktop and mobile)
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Runtime dependency audit
+        run: npm audit --omit=dev --audit-level=high
+      - name: Upload test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results
+          if-no-files-found: ignore
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ueop-dist-${{ github.sha }}
+          path: dist
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  container:
+    name: Container build and vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f infrastructure/docker/Dockerfile -t ueop:${{ github.sha }} .
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name ueop -p 3000:3000 -e UEOP_SECRET_KEY=ci-container-secret-0123456789abcdef ueop:${{ github.sha }}
+          for i in $(seq 1 30); do curl -fsS http://localhost:3000/api/health/ready && exit 0; sleep 1; done
+          docker logs ueop; exit 1
+      - name: Scan image (critical, fixable)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image \
+            --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress ueop:${{ github.sha }}

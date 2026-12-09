@@ -1,0 +1,85 @@
+# Promotes one tested commit to an environment by fast-forwarding its branch.
+# Hostinger builds and deploys automatically from that branch, so staging and production run the same commit.
+name: Promote release
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      ref:
+        description: Commit SHA or branch to promote
+        default: main
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: promote-${{ inputs.environment }}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve commit
+        id: sha
+        run: |
+          ref="${{ inputs.ref }}"
+          sha=$(git rev-parse --verify "origin/$ref^{commit}" 2>/dev/null || git rev-parse --verify "$ref^{commit}")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Promoting $sha to ${{ inputs.environment }}"
+      - name: Require green CI on this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          conclusion=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$SHA&per_page=50" \
+            --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion')
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::CI is '$conclusion' for $SHA. Only commits with green CI can be promoted."
+            exit 1
+          fi
+      - name: Production only takes what staging already runs
+        if: inputs.environment == 'production' && vars.REQUIRE_STAGING != 'false'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          staging=$(git rev-parse --verify origin/staging 2>/dev/null || echo none)
+          if [ "$staging" != "$SHA" ]; then
+            echo "::error::Promote $SHA to staging and verify it there first (staging is at $staging)."
+            exit 1
+          fi
+      - name: Fast-forward the environment branch
+        id: push
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          echo "pushed_at=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+          git push origin "$SHA:refs/heads/${{ inputs.environment }}"
+      - name: Tag the release
+        if: inputs.environment == 'production'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          tag="release-$(date -u +%Y%m%d-%H%M)-${SHA:0:7}"
+          git tag "$tag" "$SHA"
+          git push origin "$tag"
+      - name: Verify the deployment
+        env:
+          URL: ${{ inputs.environment == 'production' && vars.PRODUCTION_URL || vars.STAGING_URL }}
+          SHA: ${{ steps.sha.outputs.sha }}
+          PUSHED_AT: ${{ steps.push.outputs.pushed_at }}
+        run: |
+          if [ -z "$URL" ]; then echo "::warning::Set the PRODUCTION_URL / STAGING_URL repository variable to verify deployments."; exit 0; fi
+          node scripts/verify-deployment.mjs "$URL" "$SHA"
