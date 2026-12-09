@@ -148,6 +148,9 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
       ready = false;
       checks.setup = config.setupProblems;
     }
+    checks.secretKey = config.secretKeySource ?? 'missing';
+    if (!pending.length)
+      checks.adminAccount = db.get('SELECT 1 AS one FROM users LIMIT 1') ? 'present' : 'none';
     checks.webAdmin = webDir ? 'ok' : 'not built';
     checks.worker = db.all(
       'SELECT job, last_finished_at, last_status, last_error FROM worker_heartbeats ORDER BY job',

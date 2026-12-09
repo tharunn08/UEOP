@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { SECRET_KEY_MISSING } from './secret-key.ts';
 
 export type Environment = 'development' | 'test' | 'staging' | 'production';
 
@@ -12,6 +13,8 @@ export interface Config {
   /** ':memory:' for tests, otherwise a file inside dataDir. */
   databaseFile: string;
   secretKey: string | null;
+  /** Where the key came from. Deployed environments without UEOP_SECRET_KEY get a generated key file at boot. */
+  secretKeySource: 'environment' | 'file' | 'development' | null;
   publicUrl: string | null;
   trustProxy: boolean;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -74,12 +77,17 @@ export function loadConfig(env: Env = process.env, overrides: Partial<Config> = 
   const setupProblems: string[] = [];
 
   let secretKey = env.UEOP_SECRET_KEY?.trim() || null;
+  let secretKeySource: Config['secretKeySource'] = secretKey ? 'environment' : null;
   if (secretKey && secretKey.length < 32) {
     throw new Error('UEOP_SECRET_KEY must be at least 32 characters');
   }
   if (!secretKey) {
-    if (deployed) setupProblems.push('UEOP_SECRET_KEY is not set');
-    else secretKey = 'development-only-secret-key-change-me-0000'; // gitleaks:allow (local development placeholder)
+    // Deployed: main.ts resolves this from the key file (applySecretKeyFile) before the app opens.
+    if (deployed) setupProblems.push(SECRET_KEY_MISSING);
+    else {
+      secretKey = 'development-only-secret-key-change-me-0000'; // gitleaks:allow (local development placeholder)
+      secretKeySource = 'development';
+    }
   }
 
   const adminEmail = env.UEOP_BOOTSTRAP_ADMIN_EMAIL?.trim();
@@ -101,6 +109,7 @@ export function loadConfig(env: Env = process.env, overrides: Partial<Config> = 
     dataDir,
     databaseFile: env.UEOP_DATABASE_FILE || join(dataDir, 'ueop.sqlite'),
     secretKey,
+    secretKeySource,
     publicUrl: env.UEOP_PUBLIC_URL || null,
     trustProxy: bool(env, 'UEOP_TRUST_PROXY', deployed),
     logLevel: logLevel as Config['logLevel'],

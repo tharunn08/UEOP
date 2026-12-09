@@ -68,4 +68,4 @@ Integrations → select the channel → **Rotate the webhook secret**. The old s
 3. **Recover:** fix, replay dead letters, run reconciliation, and compare with the website.
 4. **Learn:** within 48 hours, write a short post-incident note (timeline, cause, fix, prevention) in `docs/runbooks/incidents/`.
 
-The `UEOP_SECRET_KEY` cannot be rotated in place yet (KI-008). If it leaks, rotate every website secret and treat existing backups as exposed.
+The secret key lives in `UEOP_SECRET_KEY` if that variable is set, otherwise in `$HOME/ueop-data/secret.key`, which UEOP creates on first start (`/api/health/ready` shows which one is in use). It cannot be rotated in place yet (KI-008). If it leaks, rotate every website secret and treat existing backups as exposed. Never delete `secret.key` while the database exists: the app would create a new key and could no longer read the channel secrets or backups.

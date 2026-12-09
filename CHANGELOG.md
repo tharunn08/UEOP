@@ -2,6 +2,13 @@
 
 All notable changes are recorded here. Versions follow semantic versioning; releases are tagged `release-<date>-<sha>` by the promote workflow.
 
+## Unreleased
+
+### Changed
+
+- Staging and production no longer need `UEOP_SECRET_KEY` typed in by hand. Without it, UEOP creates an owner-only `secret.key` in the data folder on first start and reuses it; the variable still takes precedence. `/api/health/ready` reports the key source and whether an admin account exists.
+- Periodic reconciliation and backups survive restarts without running twice; an uptime workflow checks the live site every 10 minutes.
+
 ## 0.1.0 (December 2026)
 
 First release: Stages 0 to 3 of the master plan, the order core of Stage 5 and the platform side of Stage 6.

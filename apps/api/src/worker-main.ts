@@ -1,6 +1,7 @@
 import { createApp, readBuildInfo } from './app.ts';
 import { loadConfig } from './platform/config.ts';
 import { createLogger } from './platform/logger.ts';
+import { applySecretKeyFile } from './platform/secret-key.ts';
 
 /**
  * Stand-alone worker process (used by docker-compose). On Hostinger the worker runs inside the web process
@@ -14,6 +15,7 @@ const log = createLogger(config.logLevel, {
   commit: config.commit.slice(0, 12),
 });
 
+applySecretKeyFile(config, log);
 if (config.setupProblems.length) {
   log.error('setup required; worker not started', { problems: config.setupProblems });
   process.exit(1);

@@ -3,6 +3,7 @@ import { createApp, readBuildInfo, type App } from './app.ts';
 import { loadConfig } from './platform/config.ts';
 import { sendJson } from './platform/http.ts';
 import { createLogger } from './platform/logger.ts';
+import { applySecretKeyFile } from './platform/secret-key.ts';
 
 /**
  * Production entry point.
@@ -52,6 +53,7 @@ server.requestTimeout = 30_000;
 
 function boot(): void {
   try {
+    applySecretKeyFile(config, log);
     app = createApp(config, log);
     if (config.setupProblems.length) {
       log.error('setup required; business API disabled until fixed', { problems: config.setupProblems });

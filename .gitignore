@@ -12,3 +12,7 @@ test-results/
 *.sqlite-shm
 *.db
 .DS_Store
+
+# Generated secret keys (never commit)
+secret.key
+*.key

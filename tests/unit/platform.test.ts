@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { loadConfig } from '../../apps/api/src/platform/config.ts';
+import { applySecretKeyFile } from '../../apps/api/src/platform/secret-key.ts';
 import {
   hashPassword,
   SecretBox,
@@ -82,6 +86,74 @@ describe('config', () => {
       () => loadConfig({ UEOP_BOOTSTRAP_ADMIN_EMAIL: 'a@b.c', UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'short' }),
       /12 characters/,
     );
+  });
+});
+
+describe('secret key file', () => {
+  const quiet = () => {
+    const lines: string[] = [];
+    return { lines, log: createLogger('debug', {}, (line) => lines.push(line)) };
+  };
+
+  it('creates an owner-only key on first start, reuses it after, and never logs it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ueop-key-'));
+    try {
+      const first = loadConfig({ NODE_ENV: 'production', UEOP_DATA_DIR: join(dir, 'data') });
+      const { lines, log } = quiet();
+      applySecretKeyFile(first, log, {});
+      const file = join(dir, 'data', 'secret.key');
+      assert.equal(first.secretKeySource, 'file');
+      assert.deepEqual(first.setupProblems, []);
+      assert.ok(first.secretKey && first.secretKey.length >= 60);
+      assert.equal(readFileSync(file, 'utf8').trim(), first.secretKey);
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+      assert.ok(lines.some((line) => line.includes('generated a new secret key')));
+      assert.ok(lines.every((line) => !line.includes(first.secretKey!)));
+
+      const second = loadConfig({ NODE_ENV: 'production', UEOP_DATA_DIR: join(dir, 'data') });
+      applySecretKeyFile(second, quiet().log, {});
+      assert.equal(second.secretKey, first.secretKey);
+
+      chmodSync(file, 0o644);
+      const third = loadConfig({ NODE_ENV: 'production', UEOP_DATA_DIR: join(dir, 'data') });
+      applySecretKeyFile(third, quiet().log, {});
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prefers UEOP_SECRET_KEY and leaves development alone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ueop-key-'));
+    try {
+      const key = 'k'.repeat(40);
+      const fromEnv = loadConfig({ NODE_ENV: 'production', UEOP_DATA_DIR: dir, UEOP_SECRET_KEY: key });
+      applySecretKeyFile(fromEnv, quiet().log, {});
+      assert.equal(fromEnv.secretKey, key);
+      assert.equal(fromEnv.secretKeySource, 'environment');
+      const dev = loadConfig({ NODE_ENV: 'development', UEOP_DATA_DIR: dir });
+      applySecretKeyFile(dev, quiet().log, {});
+      assert.equal(dev.secretKeySource, 'development');
+      assert.throws(() => statSync(join(dir, 'secret.key')));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stays in setup mode with a clear reason when the key file is unusable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ueop-key-'));
+    try {
+      writeFileSync(join(dir, 'secret.key'), 'too-short\n', { mode: 0o600 });
+      const config = loadConfig({ NODE_ENV: 'production', UEOP_DATA_DIR: dir });
+      applySecretKeyFile(config, quiet().log, {});
+      assert.equal(config.secretKey, null);
+      assert.match(
+        config.setupProblems[0]!,
+        /UEOP_SECRET_KEY is not set and .*secret\.key could not be used/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

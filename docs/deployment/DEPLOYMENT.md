@@ -9,7 +9,7 @@
 | Staging           | `staging.ixinutra.in` (second Hostinger web app) | `staging`       | `$HOME/ueop-data-staging` | Verify a release with demo or anonymised data |
 | Production        | `ixinutra.in`                                    | `production`    | `$HOME/ueop-data`         | Real operations                               |
 
-Each environment has its own database, its own `UEOP_SECRET_KEY`, its own admin and its own website secrets. Production data is never copied to staging without approval and anonymisation.
+Each environment has its own database, its own secret key, its own admin and its own website secrets. Production data is never copied to staging without approval and anonymisation.
 
 ## First deployment of ixinutra.in
 
@@ -23,24 +23,25 @@ Each environment has its own database, its own `UEOP_SECRET_KEY`, its own admin 
    - Output directory: leave empty
 3. Environment variables (the keys are pre-filled from `.env.example`). Fill in:
 
-   | Key                             | Value                                                                                                   |
-   | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
-   | `NODE_ENV`                      | `production`                                                                                            |
-   | `UEOP_SECRET_KEY`               | 32+ random characters: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` |
-   | `UEOP_BOOTSTRAP_ADMIN_EMAIL`    | your admin email                                                                                        |
-   | `UEOP_BOOTSTRAP_ADMIN_PASSWORD` | a strong temporary password (12+ characters, letters and numbers)                                       |
-   | `UEOP_SEED_DEMO`                | `true` for the first look, `false` before real data                                                     |
-   | `UEOP_PUBLIC_URL`               | `https://ixinutra.in`                                                                                   |
-   | `UEOP_TRUST_PROXY`              | `true`                                                                                                  |
+   | Key                             | Value                                                             |
+   | ------------------------------- | ----------------------------------------------------------------- |
+   | `NODE_ENV`                      | `production`                                                      |
+   | `UEOP_BOOTSTRAP_ADMIN_EMAIL`    | your admin email                                                  |
+   | `UEOP_BOOTSTRAP_ADMIN_PASSWORD` | a strong temporary password (12+ characters, letters and numbers) |
+   | `UEOP_SEED_DEMO`                | `true` for the first look, `false` before real data               |
+   | `UEOP_PUBLIC_URL`               | `https://ixinutra.in`                                             |
+   | `UEOP_TRUST_PROXY`              | `true`                                                            |
 
-   Leave the remaining keys empty to use the defaults. **Store `UEOP_SECRET_KEY` in your password manager.** Backups and website secrets cannot be decrypted without it.
+   Leave the remaining keys empty to use the defaults, including `UEOP_SECRET_KEY`: on its first start UEOP creates a 64-character key in `$HOME/ueop-data/secret.key` (owner-only permissions) and uses it from then on. Nobody has to generate or type one.
+
+   **Copy that key to your password manager once** (hPanel → Files → File Manager → `domains/ixinutra.in/ueop-data/secret.key`). Backups and website secrets cannot be decrypted without it, so the copy is what lets you restore if the server is ever lost. To manage the key yourself instead, set `UEOP_SECRET_KEY` (32+ characters) before the first start; the variable always wins over the file. Never change or delete the key once data exists (KI-008).
 
 4. Choose the domain **ixinutra.in**, enable SSL, and click **Deploy**.
-5. Check `https://ixinutra.in/api/health/ready`. It should answer `"status": "ready"`. `"setup"` in the checks lists any missing variable.
+5. Check `https://ixinutra.in/api/health/ready`. It should answer `"status": "ready"` with `"secretKey": "file"` (or `"environment"`) and, once the bootstrap variables are set, `"adminAccount": "present"`. `"setup"` in the checks lists anything still missing.
 6. Sign in at `https://ixinutra.in`, change your password (Administration → Change my password), then **delete `UEOP_BOOTSTRAP_ADMIN_PASSWORD`** from hPanel and redeploy.
 7. Or verify from any machine: `node scripts/verify-deployment.mjs https://ixinutra.in`.
 
-The app starts listening within about 0.2 s and runs migrations after that. The database is created in `$HOME/ueop-data` on first start. Redeploys and rollbacks never touch it.
+The app starts listening within about 0.2 s and runs migrations after that. The database and the key file are created in `$HOME/ueop-data` on first start. Redeploys and rollbacks never touch it.
 
 ## Releasing (after the first deployment)
 

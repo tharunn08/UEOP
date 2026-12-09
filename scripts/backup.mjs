@@ -7,10 +7,13 @@ import { join } from 'node:path';
 import { createBackup, listBackups, restoreBackup, verifyBackup } from '../apps/api/src/platform/backup.ts';
 import { loadConfig } from '../apps/api/src/platform/config.ts';
 import { Db } from '../apps/api/src/platform/db.ts';
+import { createLogger } from '../apps/api/src/platform/logger.ts';
+import { applySecretKeyFile } from '../apps/api/src/platform/secret-key.ts';
 
 const config = loadConfig();
+applySecretKeyFile(config, createLogger('warn', { service: 'ueop-backup' }));
 if (!config.secretKey) {
-  console.error('UEOP_SECRET_KEY is required to encrypt or decrypt backups.');
+  console.error('No secret key: set UEOP_SECRET_KEY or run this where the data directory holds secret.key.');
   process.exit(1);
 }
 const dir = join(config.dataDir, 'backups');
