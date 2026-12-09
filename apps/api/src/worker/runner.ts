@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { createBackup } from '../platform/backup.ts';
+import { createBackup, listBackups } from '../platform/backup.ts';
 import { nowIso } from '../platform/util.ts';
 import { SYSTEM_ACTOR } from '../modules/audit/audit.ts';
 import type { Services } from '../modules/shared.ts';
@@ -42,6 +42,9 @@ export class Worker {
         name: 'reconciliation',
         everyMs: 6 * hour,
         run: () => {
+          // Hostinger may start and stop the process on demand, so the schedule is kept in the database.
+          const last = s.db.get<{ at: string }>('SELECT MAX(finished_at) at FROM reconciliation_runs')?.at;
+          if (last && Date.now() - Date.parse(last) < 6 * hour) return { skipped: 'ran recently', last };
           const result = s.db.tx(() => s.inventory.reconcile('system:schedule'));
           if (result.mismatches.length)
             s.log.error('stock reconciliation found mismatches', { count: result.mismatches.length });
@@ -53,6 +56,11 @@ export class Worker {
         everyMs: s.config.backupIntervalHours * hour,
         run: () => {
           if (s.config.databaseFile === ':memory:' || !s.config.secretKey) return { skipped: true };
+          const dir = join(s.config.dataDir, 'backups');
+          const latest = listBackups(dir)[0];
+          if (latest && Date.now() - Date.parse(latest.modified) < s.config.backupIntervalHours * hour) {
+            return { skipped: 'recent backup exists', latest: latest.name };
+          }
           const result = createBackup(
             s.db,
             join(s.config.dataDir, 'backups'),

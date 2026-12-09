@@ -1,0 +1,31 @@
+# Uptime check for production. Runs every 10 minutes (GitHub may delay scheduled runs), keeps the Hostinger
+# Node.js process warm so background jobs keep running, and fails (GitHub emails the owner) when the site is down
+# or not ready.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check liveness and readiness
+        env:
+          URL: ${{ vars.PRODUCTION_URL || 'https://ixinutra.in' }}
+        run: |
+          live=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$URL/api/health/live")
+          if [ "$live" != "200" ]; then echo "::error::$URL/api/health/live answered $live"; exit 1; fi
+          body=$(curl -s --max-time 20 "$URL/api/health/ready")
+          status=$(echo "$body" | jq -r '.status // "unknown"')
+          echo "ready: $status, commit $(echo "$body" | jq -r '.commit // "?"'), uptime $(echo "$body" | jq -r '.uptimeSeconds // "?"') s"
+          if [ "$status" != "ready" ]; then
+            echo "::error::Not ready: $(echo "$body" | jq -c '.checks.setup // .checks')"
+            exit 1
+          fi
