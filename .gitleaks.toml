@@ -1,13 +1,19 @@
-# Secret scanning config. Default rules, plus an allowlist for fixed test fixtures and documentation placeholders.
+# Secret scanning config. Default rules, plus an allowlist for fixed test fixtures, documentation examples and the
+# two non-secret placeholders in the code (the local development key and the setup-mode key, which never protect data).
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Test fixtures and documentation examples (not real credentials)"
+description = "Test fixtures, documentation examples and non-secret placeholders"
 paths = [
   '''^tests/''',
   '''^docs/''',
+  '''^README\.md$''',
   '''^\.env\.example$''',
   '''^infrastructure/monitoring/prometheus\.yml$''',
   '''^\.github/workflows/ci\.yml$''',
+]
+regexes = [
+  '''development-only-secret-key-change-me-0000''',
+  '''ueop-setup-required-placeholder-key-000000''',
 ]

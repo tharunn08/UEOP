@@ -72,7 +72,8 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
   migrate(db, log);
   const metrics = new Metrics();
   const secrets = new SecretBox(
-    config.secretKey ?? 'ueop-setup-required-placeholder-key-000000',
+    // Placeholder only while setup is incomplete; no business API runs then.
+    config.secretKey ?? 'ueop-setup-required-placeholder-key-000000', // gitleaks:allow
     'channel-secrets',
   );
   const authz = new Authz(db);

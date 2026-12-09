@@ -26,7 +26,7 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile
-    command: ['node', 'dist/api/worker.mjs']
+    command: ['dist/api/worker.mjs']
     env_file: .env
     environment:
       UEOP_DATA_DIR: /data

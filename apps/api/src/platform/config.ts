@@ -79,7 +79,7 @@ export function loadConfig(env: Env = process.env, overrides: Partial<Config> = 
   }
   if (!secretKey) {
     if (deployed) setupProblems.push('UEOP_SECRET_KEY is not set');
-    else secretKey = 'development-only-secret-key-change-me-0000';
+    else secretKey = 'development-only-secret-key-change-me-0000'; // gitleaks:allow (local development placeholder)
   }
 
   const adminEmail = env.UEOP_BOOTSTRAP_ADMIN_EMAIL?.trim();
