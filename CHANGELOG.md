@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes are recorded here. Versions follow semantic versioning; releases are tagged `release-<date>-<sha>` by the promote workflow.
+
+## 0.1.0 (December 2026)
+
+First release: Stages 0 to 3 of the master plan, the order core of Stage 5 and the platform side of Stage 6.
+
+### Added
+
+- Architecture docs, eight ADRs, data model, integration contract, threat model, data ownership matrix, risk register, runbooks.
+- CI: formatting, type checks, migration safety, 65 unit and integration tests (including the plan's mandatory scenarios), production build, Playwright smoke test on desktop and mobile, dependency audit, secret scan, container build and scan. Gated promote workflow for staging and production.
+- Identity: sessions with CSRF protection, scrypt passwords, lockout, scoped RBAC for 15 roles, privilege-escalation guard, append-only audit trail.
+- Organizations, businesses, shared and separate warehouses, location hierarchy, sales channels with encrypted webhook secrets.
+- Catalogue: products, SKUs, CSV import with an all-or-nothing validation report, website SKU mappings, stock sharing grants.
+- Inventory engine: immutable ledger with before/after balances, database-enforced constraints, reservations with expiry, allocation, dispatch, adjustments with a second-person approval, status moves, transfers with partial receipt and discrepancy handling, reconciliation.
+- Orders: fulfilment state machine, payment state kept separate, partial fulfilment, backorder retry, cancellation, holds.
+- Integrations: signed webhooks, durable deduplicated inbox, retries with backoff, dead letters with audited replay, historical import, transactional outbox, push and pull stock feeds, website stock mismatch detection, health metrics.
+- Command Centre with a stock position strip, exceptions, website health and stock by business and warehouse.
+- Encrypted, verified backups with restore tooling; health, readiness and Prometheus metrics endpoints.

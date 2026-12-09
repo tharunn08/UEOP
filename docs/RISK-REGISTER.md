@@ -1,0 +1,13 @@
+# Risk register
+
+| Risk                                                          | Likelihood | Impact    | Mitigation                                                                                                                      | Owner           |
+| ------------------------------------------------------------- | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Website integration sends duplicate or out-of-order events    | High       | High      | Inbox dedupe, idempotent handlers, retries for missing dependencies (tested)                                                    | Platform        |
+| Overselling during sales peaks                                | Medium     | High      | Serialised writes, DB constraints, concurrency tests; measure contention before scaling                                         | Platform        |
+| Data loss on the shared host                                  | Low        | Very high | Data outside the deploy folder, verified encrypted backups, Hostinger daily backups, weekly off-host copy, restore test monthly | Operations      |
+| Admin account takeover                                        | Medium     | Very high | Lockout, rate limits, strong passwords, audit; **MFA (KI-002) before real data**                                                | Security        |
+| Hostinger limits (CPU, memory, single process) reached        | Medium     | Medium    | Measure via `/api/metrics`; ADR path to VPS + MySQL + Docker (compose file ready)                                               | Platform        |
+| Website teams change product codes without telling operations | High       | Medium    | Unmapped SKUs fail loudly and are replayable; mapping UI; mismatch report                                                       | Business owners |
+| Scope creep before the first integration works end to end     | High       | High      | Roadmap gate: no Stage 7 until the Stage 6 checklist passes on staging                                                          | Product         |
+| Lost `UEOP_SECRET_KEY`                                        | Low        | High      | Password manager, separate key per environment, documented in the deployment guide                                              | Operations      |
+| Tax or regulatory non-compliance                              | Medium     | High      | Professional review before invoicing (KI-012)                                                                                   | Business owners |
