@@ -52,12 +52,14 @@ Integrations → select the channel → **Rotate the webhook secret**. The old s
 
 ### App will not start on Hostinger
 
-| Symptom                                   | Check                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `/api/health/ready` says `setup_required` | Add the missing environment variable listed under `checks.setup`                           |
-| Build failed                              | Build log in hPanel: the build command must be `npm run build`, Node 22+                   |
-| 503 `starting` that never ends            | Runtime logs show `startup failed`, often an unwritable data folder or a changed migration |
-| "needs Node.js 22.13"                     | Pick Node 22 or 24 in hPanel                                                               |
+| Symptom                                                             | Check                                                                                                                                                          |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/health/ready` says `setup_required`                           | Add the missing environment variable listed under `checks.setup`                                                                                               |
+| Build failed                                                        | Build log in hPanel: the build command must be `npm run build`, Node 22+                                                                                       |
+| 503 `starting` that never ends                                      | Runtime logs show `startup failed`, often an unwritable data folder or a changed migration                                                                     |
+| "needs Node.js 22.13"                                               | Pick Node 22 or 24 in hPanel                                                                                                                                   |
+| `ERR_REQUIRE_ASYNC_MODULE` in runtime logs                          | Hostinger loads `server.js` with `require()` (LiteSpeed lsnode.js). The entry file must not use top-level `await`; the e2e test starts the server the same way |
+| Hostinger's own "503 Service Unavailable" page instead of UEOP JSON | The Node process is not running: read the runtime logs (hPanel → the app → Runtime logs)                                                                       |
 
 ## Incident response
 

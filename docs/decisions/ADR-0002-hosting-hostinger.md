@@ -8,7 +8,7 @@ The business already runs its websites on Hostinger, and the UEOP domain `ixinut
 
 ## Decision
 
-- Entry file `server.js`, build command `npm run build`, Node 22 (default) or 24.
+- Entry file `server.js`, build command `npm run build`, Node 22 (default) or 24. Hostinger runs the entry through LiteSpeed's `lsnode.js`, which loads it with `require()` and supplies the listening socket, so the entry file stays free of top-level `await` (the e2e test starts the server the same way).
 - The server **listens before doing any work**, then opens the database and runs migrations. `/api/health/live` answers at once; `/api/health/ready` turns 200 when the app is ready.
 - Runtime data (database, backups) lives in `UEOP_DATA_DIR`, default `$HOME/ueop-data`, **outside** the deploy folder, so deploys and rollbacks never touch data.
 - Releases are Git branches: `main` (integrated), `staging`, `production`. The _Promote release_ workflow fast-forwards a branch only to a commit with green CI. Production only accepts the commit staging already runs.

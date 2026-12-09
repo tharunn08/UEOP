@@ -1,5 +1,6 @@
-// Hostinger entry file. Hostinger runs `npm install` and `npm run build`, then starts this file.
-// It checks the runtime and starts the bundled server in dist/api/main.mjs.
+// Hostinger entry file. Hostinger runs `npm install` and `npm run build`, then starts this file through
+// LiteSpeed's lsnode.js, which loads it with require(). Node can require() an ES module only when it has no
+// top-level await, so this file must stay synchronous and start the server with a non-awaited import().
 import { existsSync } from 'node:fs';
 
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -19,4 +20,7 @@ if (!existsSync(bundle)) {
 }
 
 process.env.NODE_ENV ??= 'production';
-await import(bundle.href);
+import(bundle.href).catch((error) => {
+  console.error('UEOP failed to start', error);
+  process.exit(1);
+});

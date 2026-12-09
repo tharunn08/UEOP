@@ -1,4 +1,4 @@
-// End-to-end smoke test of the production build, started exactly like Hostinger starts it (node server.js).
+// End-to-end smoke test of the production build, started exactly like Hostinger starts it (require('./server.js')).
 // Signs in, walks every workspace on desktop and mobile, creates an order through the UI, and fails on any
 // console error, CSP violation or failed request. Screenshots go to test-results/.
 import { spawn } from 'node:child_process';
@@ -14,7 +14,8 @@ const out = 'test-results';
 mkdirSync(out, { recursive: true });
 const admin = { email: 'admin@ueop.test', password: 'E2e-admin-password-1' };
 
-const server = spawn(process.execPath, ['server.js'], {
+// Hostinger (LiteSpeed lsnode.js) loads the entry file with require(), so start it the same way.
+const server = spawn(process.execPath, ['-e', "require('./server.js')"], {
   env: {
     ...process.env,
     NODE_ENV: 'production',
