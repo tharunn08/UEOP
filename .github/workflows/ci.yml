@@ -83,5 +83,18 @@ jobs:
           docker logs ueop; exit 1
       - name: Scan image (critical, fixable)
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image \
-            --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress ueop:${{ github.sha }}
+          set +e
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:0.58.1 image \
+            --severity CRITICAL --ignore-unfixed --no-progress --format json --output /out/trivy.json \
+            ueop:${{ github.sha }} 2> trivy.log
+          status=$?
+          set -e
+          if [ $status -ne 0 ]; then
+            echo "::error title=Trivy did not complete::$(tail -n 5 trivy.log | tr '\n' ' ' | cut -c1-900)"
+            exit 1
+          fi
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? |
+            "::error title=\(.VulnerabilityID) in \(.PkgName)::\($t): \(.PkgName) \(.InstalledVersion), fixed in \(.FixedVersion)"' trivy.json
+          count=$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy.json)
+          echo "Critical fixable vulnerabilities: $count"
+          test "$count" -eq 0
