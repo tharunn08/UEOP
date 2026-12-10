@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../../apps/api/src/app.ts';
 import { loadConfig } from '../../apps/api/src/platform/config.ts';
@@ -220,10 +223,51 @@ describe('health, readiness and setup mode', () => {
       assert.deepEqual(((await ready.json()) as any).checks.setup, ['UEOP_SECRET_KEY is not set']);
       const api = await fetch(`${base}/api/v1/auth/me`);
       assert.equal(api.status, 503);
-      assert.equal(((await api.json()) as any).error.code, 'setup_required');
+      const body = (await api.json()) as any;
+      assert.equal(body.error.code, 'setup_required');
+      assert.match(body.error.message, /UEOP_SECRET_KEY is not set/);
     } finally {
       server.close();
       await app.close();
+    }
+  });
+
+  it('explains a short bootstrap password instead of crashing, and ignores it once an admin exists', async () => {
+    const fresh = await startTestApp({
+      UEOP_BOOTSTRAP_ADMIN_EMAIL: 'owner@example.com',
+      UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'abc123',
+    });
+    try {
+      // startTestApp creates users after createApp, so this instance saw an empty database.
+      const ready = (await (await fetch(`${fresh.base}/api/health/ready`)).json()) as any;
+      assert.match(ready.checks.setup[0], /at least 12 characters/);
+      const session = await fetch(`${fresh.base}/api/v1/auth/session`);
+      assert.equal(session.status, 503);
+      assert.match(((await session.json()) as any).error.message, /UEOP_BOOTSTRAP_ADMIN_PASSWORD/);
+    } finally {
+      await fresh.close();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), 'ueop-bootstrap-'));
+    const env = {
+      NODE_ENV: 'test',
+      UEOP_DATABASE_FILE: join(dir, 'ueop.sqlite'),
+      LOG_LEVEL: 'error',
+      UEOP_BOOTSTRAP_ADMIN_EMAIL: 'owner@example.com',
+    };
+    try {
+      const first = createApp(
+        loadConfig({ ...env, UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'long-enough-passw0rd' }),
+        createLogger('error'),
+      );
+      assert.ok(first.services.db.get('SELECT 1 AS one FROM users LIMIT 1'));
+      await first.close();
+      const later = loadConfig({ ...env, UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'abc123' });
+      const second = createApp(later, createLogger('error'));
+      assert.deepEqual(later.setupProblems, []);
+      await second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -2,6 +2,9 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SECRET_KEY_MISSING } from './secret-key.ts';
 
+export const BOOTSTRAP_PASSWORD_TOO_SHORT =
+  'UEOP_BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters (letters and numbers)';
+
 export type Environment = 'development' | 'test' | 'staging' | 'production';
 
 export interface Config {
@@ -91,9 +94,11 @@ export function loadConfig(env: Env = process.env, overrides: Partial<Config> = 
   }
 
   const adminEmail = env.UEOP_BOOTSTRAP_ADMIN_EMAIL?.trim();
-  const adminPassword = env.UEOP_BOOTSTRAP_ADMIN_PASSWORD;
+  let adminPassword = env.UEOP_BOOTSTRAP_ADMIN_PASSWORD;
   if (adminPassword && adminPassword.length < 12) {
-    throw new Error('UEOP_BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters');
+    // Not fatal: the server keeps running and explains the problem. createApp drops it once an admin exists.
+    setupProblems.push(BOOTSTRAP_PASSWORD_TOO_SHORT);
+    adminPassword = undefined;
   }
 
   const logLevel = (env.LOG_LEVEL ?? (envName === 'test' ? 'error' : 'info')).toLowerCase();

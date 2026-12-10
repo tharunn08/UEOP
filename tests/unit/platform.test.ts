@@ -82,10 +82,17 @@ describe('config', () => {
   it('rejects invalid values at startup', () => {
     assert.throws(() => loadConfig({ PORT: 'abc' }), /PORT/);
     assert.throws(() => loadConfig({ UEOP_SECRET_KEY: 'short' }), /UEOP_SECRET_KEY/);
-    assert.throws(
-      () => loadConfig({ UEOP_BOOTSTRAP_ADMIN_EMAIL: 'a@b.c', UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'short' }),
-      /12 characters/,
-    );
+  });
+
+  it('keeps running with a clear setup problem when the bootstrap password is too short', () => {
+    const config = loadConfig({
+      UEOP_BOOTSTRAP_ADMIN_EMAIL: 'a@b.c',
+      UEOP_BOOTSTRAP_ADMIN_PASSWORD: 'short',
+    });
+    assert.equal(config.bootstrapAdmin, null);
+    assert.deepEqual(config.setupProblems, [
+      'UEOP_BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters (letters and numbers)',
+    ]);
   });
 });
 

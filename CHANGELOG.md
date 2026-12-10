@@ -7,6 +7,7 @@ All notable changes are recorded here. Versions follow semantic versioning; rele
 ### Changed
 
 - Staging and production no longer need `UEOP_SECRET_KEY` typed in by hand. Without it, UEOP creates an owner-only `secret.key` in the data folder on first start and reuses it; the variable still takes precedence. `/api/health/ready` reports the key source and whether an admin account exists.
+- A bootstrap admin password shorter than 12 characters no longer stops the server. The sign-in page and `/api/health/ready` explain what to fix, and the check is skipped once an administrator exists.
 - Periodic reconciliation and backups survive restarts without running twice; an uptime workflow checks the live site every 10 minutes.
 
 ## 0.1.0 (December 2026)

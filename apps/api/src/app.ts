@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Config } from './platform/config.ts';
+import { BOOTSTRAP_PASSWORD_TOO_SHORT, type Config } from './platform/config.ts';
 import { safeEqual, SecretBox } from './platform/crypto.ts';
 import { Db } from './platform/db.ts';
 import { AppError, notFound, unauthorized } from './platform/errors.ts';
@@ -101,6 +101,15 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
     orders,
     integrations,
   };
+
+  if (
+    config.setupProblems.includes(BOOTSTRAP_PASSWORD_TOO_SHORT) &&
+    db.get('SELECT 1 AS one FROM users LIMIT 1')
+  ) {
+    // An administrator already exists, so the bootstrap variables are unused: warn instead of blocking.
+    config.setupProblems = config.setupProblems.filter((problem) => problem !== BOOTSTRAP_PASSWORD_TOO_SHORT);
+    log.warn('UEOP_BOOTSTRAP_ADMIN_PASSWORD is set but unused because an administrator exists; remove it');
+  }
 
   if (!config.setupProblems.length) {
     ensureBootstrapAdmin(services);
@@ -298,7 +307,7 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
         throw new AppError(
           503,
           'setup_required',
-          'UEOP is not configured yet. See docs/deployment/DEPLOYMENT.md.',
+          `UEOP is not configured yet: ${config.setupProblems.join('; ')}.`,
           {
             problems: config.setupProblems,
           },
