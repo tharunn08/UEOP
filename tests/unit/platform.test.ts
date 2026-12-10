@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { loadConfig } from '../../apps/api/src/platform/config.ts';
 import { applySecretKeyFile } from '../../apps/api/src/platform/secret-key.ts';
+import { imageInfo } from '../../apps/api/src/platform/media.ts';
+import { csvCell, parseAttributeText } from '../../apps/api/src/modules/catalog/product-routes.ts';
+import { formatProductCode, normalizeName } from '../../apps/api/src/modules/catalog/products.ts';
 import {
   hashPassword,
   SecretBox,
@@ -161,6 +164,64 @@ describe('secret key file', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('product master helpers', () => {
+  it('identifies images by their bytes and reads their size', () => {
+    const png = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
+    png.writeUInt32BE(13, 8);
+    png.write('IHDR', 12, 'latin1');
+    png.writeUInt32BE(640, 16);
+    png.writeUInt32BE(480, 20);
+    assert.deepEqual(imageInfo(png), { contentType: 'image/png', extension: 'png', width: 640, height: 480 });
+
+    // JPEG: start marker, an APP0 segment, then a baseline frame header (SOF0): height 300, width 500.
+    const jpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x01, 0xf4,
+      0x03, 0x01, 0x22, 0x00,
+    ]);
+    assert.deepEqual(imageInfo(jpeg), {
+      contentType: 'image/jpeg',
+      extension: 'jpg',
+      width: 500,
+      height: 300,
+    });
+
+    const webp = Buffer.alloc(30);
+    webp.write('RIFF', 0, 'latin1');
+    webp.write('WEBPVP8X', 8, 'latin1');
+    webp.writeUIntLE(1199, 24, 3);
+    webp.writeUIntLE(799, 27, 3);
+    assert.deepEqual(imageInfo(webp), {
+      contentType: 'image/webp',
+      extension: 'webp',
+      width: 1200,
+      height: 800,
+    });
+
+    assert.throws(
+      () => imageInfo(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')),
+      /PNG, JPEG or WebP/,
+    );
+    assert.throws(() => imageInfo(Buffer.from('GIF89a................')), /PNG, JPEG or WebP/);
+  });
+
+  it('formats codes, normalizes names and handles CSV cells safely', () => {
+    assert.equal(formatProductCode(1), 'UEOP-P001');
+    assert.equal(formatProductCode(1234), 'UEOP-P1234');
+    assert.equal(normalizeName('  Iron + Folic   Gummies! '), normalizeName('iron folic gummies'));
+    assert.notEqual(normalizeName('Iron Gummies'), normalizeName('Iron Gummies 2'));
+    assert.equal(csvCell('=SUM(A1)'), "'=SUM(A1)");
+    assert.equal(csvCell('-5'), "'-5");
+    assert.equal(csvCell('a, "b"'), '"a, ""b"""');
+    assert.equal(csvCell(null), '');
+    assert.deepEqual(parseAttributeText('Flavour=Lychee; Pack = 60 gummies'), {
+      Flavour: 'Lychee',
+      Pack: '60 gummies',
+    });
+    assert.throws(() => parseAttributeText('Lychee'), /Name=Value/);
   });
 });
 

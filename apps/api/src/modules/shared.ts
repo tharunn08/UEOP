@@ -6,6 +6,7 @@ import { queryInt, type AuthUser, type Ctx } from '../platform/http.ts';
 import type { Logger } from '../platform/logger.ts';
 import type { Metrics } from '../platform/metrics.ts';
 import type { Actor } from './audit/audit.ts';
+import type { CatalogService } from './catalog/products.ts';
 import type { AuthService } from './identity/auth.ts';
 import type { Authz } from './identity/authz.ts';
 import type { InventoryService } from './inventory/inventory.ts';
@@ -26,6 +27,7 @@ export interface Services {
   transfers: TransferService;
   orders: OrderService;
   integrations: IntegrationService;
+  catalog: CatalogService;
 }
 
 export function userOf(ctx: Ctx): AuthUser {

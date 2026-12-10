@@ -15,6 +15,21 @@ export const n = (value: unknown): string =>
   value === null || value === undefined || value === '' ? '–' : number.format(Number(value));
 export const money = (minor: unknown): string =>
   minor === null || minor === undefined ? '–' : rupees.format(Number(minor) / 100);
+const rupeesExact = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+/** Prices keep their paise (₹62.50); totals elsewhere round to whole rupees. */
+export const price = (minor: unknown): string =>
+  minor === null || minor === undefined ? '–' : rupeesExact.format(Number(minor) / 100);
+export const day = (iso: unknown): string =>
+  iso
+    ? new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(
+        new Date(String(iso)),
+      )
+    : '–';
 export const when = (iso: unknown): string => (iso ? dateTime.format(new Date(String(iso))) : '–');
 
 export function ago(iso: unknown): string {
@@ -82,6 +97,12 @@ const TONES: Record<string, Tone> = {
   high: 'risk',
   medium: 'warn',
   low: 'info',
+  draft: 'neutral',
+  discontinued: 'neutral',
+  published: 'ok',
+  unpublished: 'neutral',
+  waiting: 'warn',
+  synced: 'ok',
 };
 
 export const toneOf = (status: unknown): Tone => TONES[String(status)] ?? 'neutral';

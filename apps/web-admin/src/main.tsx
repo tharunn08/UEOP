@@ -244,7 +244,8 @@ function Shell() {
     items: group.items.filter((item) => state.can(item.permission)),
   })).filter((g) => g.items.length);
   const active =
-    visibleNav.flatMap((g) => g.items).find((item) => item.path === path) ?? visibleNav[0]?.items[0];
+    visibleNav.flatMap((g) => g.items).find((item) => item.path === path.split('/')[0]) ??
+    visibleNav[0]?.items[0];
   const scopeValid = !scope || businesses.some((b) => b.id === scope);
   const role = me!.user.isSuperAdmin ? 'Super administrator' : (me!.assignments[0]?.roleLabel ?? 'No role');
 

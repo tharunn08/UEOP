@@ -4,6 +4,20 @@ All notable changes are recorded here. Versions follow semantic versioning; rele
 
 ## Unreleased
 
+### Added (Phase 1: central product master, ADR-0009)
+
+- Permanent product codes (`UEOP-P001`) for every product, including existing ones; SKU codes and product codes cannot change, and products and SKUs are never deleted (database rules).
+- Product content: categories and subcategories, brand, manufacturer, short and full description, specifications, product and variant attributes.
+- Version history: every content change records a full snapshot of the product as websites will receive it; unit cost is never included.
+- Prices with history and effective dates: base price, MRP and per-business prices; no selling price above the MRP; scheduled future prices; new `catalog.price` permission.
+- HSN and GST with effective dates, optional per-business rows, and a review stamp (`catalog.tax_review`).
+- Product images: PNG, JPEG or WebP up to 5 MB, checked by content, stored by hash, served from `/media` with stable cached addresses; main image, order and alt text.
+- Publishing per website with price policy (central, business, website), stock buffer and maximum shown quantity (`catalog.publish`). Delivery to websites follows in Phase 2.
+- Duplicate protection: warning on a product name that already exists, a duplicates list, and merging a duplicate into the master product with an audit record.
+- Archive and restore. CSV export of the whole catalogue (safe against spreadsheet formulas) and a CSV import with the same columns that refuses names and SKUs that already exist.
+- Catalogue screen rebuilt around products, with a product editor (details, variants and prices, images, HSN and GST, websites, history).
+- Staging site `staging.ixinutra.in` on its own data folder, deployed from the `staging` branch.
+
 ### Changed
 
 - Staging and production no longer need `UEOP_SECRET_KEY` typed in by hand. Without it, UEOP creates an owner-only `secret.key` in the data folder on first start and reuses it; the variable still takes precedence. `/api/health/ready` reports the key source and whether an admin account exists.

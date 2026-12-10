@@ -40,10 +40,26 @@ export function ensureBootstrapAdmin(s: Services): boolean {
 interface DemoSku {
   code: string;
   variant: string;
+  attributes: Record<string, string>;
   costRupees: number;
+  /** Illustrative prices in rupees. */
+  price: number;
+  mrp: number;
   reorder: number;
   stock: Array<[warehouse: string, quantity: number]>;
   websiteSku?: string;
+}
+
+interface DemoProduct {
+  owner: string;
+  name: string;
+  category: string;
+  brand: string;
+  hsn: string;
+  shortDescription: string;
+  description: string;
+  specifications: Array<{ label: string; value: string }>;
+  skus: DemoSku[];
 }
 
 /**
@@ -155,6 +171,7 @@ export function seedDemo(s: Services): boolean {
     }
     for (const [code, b, name, kind, url, wh] of [
       ['sakeofhealth-in', 'SOH', 'sakeofhealth.in', 'website', 'https://sakeofhealth.in', 'BLR1'],
+      ['sakeofhealth-com', 'SOH', 'sakeofhealth.com', 'website', 'https://sakeofhealth.com', 'BLR1'],
       ['natureblends-in', 'NB', 'natureblends.in', 'website', 'https://natureblends.in', 'BLR1'],
       ['ixitek-web', 'IXI', 'Ixitek web store', 'website', 'https://ixitek.com', 'BLR1'],
       ['soh-ops', 'SOH', 'Sake of Health – operations desk', 'manual', null, 'BLR1'],
@@ -180,16 +197,26 @@ export function seedDemo(s: Services): boolean {
     }
   });
 
-  const catalog: Array<{ owner: string; name: string; category: string; hsn: string; skus: DemoSku[] }> = [
+  const catalog: DemoProduct[] = [
     {
       owner: 'SOH',
       name: 'Multivitamin Gummies',
-      category: 'Nutraceuticals',
+      category: 'Nutraceuticals / Gummies',
+      brand: 'Sake of Health',
       hsn: '21069099',
+      shortDescription: 'Daily vitamins and minerals in a mixed-berry gummy.',
+      description: 'Demo product description. Replace it with the approved product copy before publishing.',
+      specifications: [
+        { label: 'Serving', value: '2 gummies a day' },
+        { label: 'Suitable for', value: 'Vegetarians' },
+      ],
       skus: [
         {
           code: 'SOH-MULTI-30',
           variant: '30 gummies',
+          attributes: { Flavour: 'Mixed berry', Pack: '30 gummies' },
+          price: 499,
+          mrp: 599,
           costRupees: 180,
           reorder: 40,
           stock: [
@@ -203,12 +230,19 @@ export function seedDemo(s: Services): boolean {
     {
       owner: 'SOH',
       name: 'Curcumin Gummies',
-      category: 'Nutraceuticals',
+      category: 'Nutraceuticals / Gummies',
+      brand: 'Sake of Health',
       hsn: '21069099',
+      shortDescription: 'Turmeric curcumin with black pepper in a mango gummy.',
+      description: 'Demo product description. Replace it with the approved product copy before publishing.',
+      specifications: [{ label: 'Serving', value: '2 gummies a day' }],
       skus: [
         {
           code: 'SOH-CURC-30',
           variant: '30 gummies',
+          attributes: { Flavour: 'Mango', Pack: '30 gummies' },
+          price: 549,
+          mrp: 649,
           costRupees: 190,
           reorder: 40,
           stock: [['BLR1', 35]],
@@ -219,12 +253,19 @@ export function seedDemo(s: Services): boolean {
     {
       owner: 'SOH',
       name: 'Iron Gummies',
-      category: 'Nutraceuticals',
+      category: 'Nutraceuticals / Gummies',
+      brand: 'Sake of Health',
       hsn: '21069099',
+      shortDescription: 'Iron with folic acid in a lychee gummy.',
+      description: 'Demo product description. Replace it with the approved product copy before publishing.',
+      specifications: [{ label: 'Serving', value: '1 gummy a day' }],
       skus: [
         {
           code: 'SOH-IRON-LYC-30',
           variant: 'Lychee, 30 gummies',
+          attributes: { Flavour: 'Lychee', Pack: '30 gummies' },
+          price: 449,
+          mrp: 549,
           costRupees: 175,
           reorder: 30,
           stock: [
@@ -238,12 +279,19 @@ export function seedDemo(s: Services): boolean {
     {
       owner: 'NB',
       name: 'Demo Herbal Blend',
-      category: 'Demo catalogue',
+      category: 'Demo catalogue / Blends',
+      brand: 'Nature Blends',
       hsn: '09109100',
+      shortDescription: 'Demo product for testing variants and shared stock.',
+      description: 'Demo product description.',
+      specifications: [],
       skus: [
         {
           code: 'NB-DEMO-100G',
           variant: '100 g',
+          attributes: { Weight: '100 g' },
+          price: 199,
+          mrp: 249,
           costRupees: 120,
           reorder: 25,
           stock: [['BLR1', 90]],
@@ -252,6 +300,9 @@ export function seedDemo(s: Services): boolean {
         {
           code: 'NB-DEMO-250G',
           variant: '250 g',
+          attributes: { Weight: '250 g' },
+          price: 449,
+          mrp: 549,
           costRupees: 260,
           reorder: 15,
           stock: [['BLR1', 12]],
@@ -262,12 +313,19 @@ export function seedDemo(s: Services): boolean {
     {
       owner: 'IXI',
       name: 'Demo Wellness Kit',
-      category: 'Demo catalogue',
+      category: 'Demo catalogue / Kits',
+      brand: 'Ixitek',
       hsn: '21069099',
+      shortDescription: 'Demo product for testing a separate catalogue.',
+      description: 'Demo product description.',
+      specifications: [],
       skus: [
         {
           code: 'IXI-DEMO-KIT',
           variant: 'Starter kit',
+          attributes: { Kit: 'Starter' },
+          price: 999,
+          mrp: 1199,
           costRupees: 450,
           reorder: 10,
           stock: [['BLR1', 18]],
@@ -280,33 +338,57 @@ export function seedDemo(s: Services): boolean {
   s.db.tx(() => {
     for (const product of catalog) {
       const productId = id();
+      const categoryId = s.catalog.ensureCategoryPath(org, product.category, actor);
       s.db.run(
-        `INSERT INTO products (id, organization_id, owner_business_id, name, category, hsn_code, gst_rate_bp, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1800, ?, ?)`,
+        `INSERT INTO products (id, organization_id, owner_business_id, product_code, name, category, category_id, brand,
+           short_description, description, specifications_json, hsn_code, gst_rate_bp, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1800, ?, ?)`,
         productId,
         org,
         business[product.owner]!,
+        s.catalog.nextProductCode(),
         product.name,
-        product.category,
+        s.catalog.category(categoryId)?.name ?? null,
+        categoryId,
+        product.brand,
+        product.shortDescription,
+        product.description,
+        JSON.stringify(product.specifications),
         product.hsn,
         now,
         now,
+      );
+      s.catalog.addTax(
+        { id: productId },
+        { hsnCode: product.hsn, gstRateBp: 1800, effectiveFrom: now, note: 'Demo value, not reviewed' },
+        actor,
       );
       for (const sku of product.skus) {
         const skuId = id();
         skuIds[sku.code] = skuId;
         s.db.run(
-          `INSERT INTO skus (id, organization_id, product_id, sku_code, variant_name, unit_cost_minor, reorder_point, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO skus (id, organization_id, product_id, sku_code, variant_name, attributes_json, unit_cost_minor, reorder_point,
+             created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           skuId,
           org,
           productId,
           sku.code,
           sku.variant,
+          JSON.stringify(sku.attributes),
           sku.costRupees * 100,
           sku.reorder,
           now,
           now,
+        );
+        s.catalog.addPrice(
+          { id: skuId },
+          { kind: 'mrp', amountMinor: sku.mrp * 100, effectiveFrom: now },
+          actor,
+        );
+        s.catalog.addPrice(
+          { id: skuId },
+          { kind: 'base', amountMinor: sku.price * 100, effectiveFrom: now },
+          actor,
         );
         const websiteChannel = { SOH: 'sakeofhealth-in', NB: 'natureblends-in', IXI: 'ixitek-web' }[
           product.owner
@@ -325,6 +407,18 @@ export function seedDemo(s: Services): boolean {
           );
         }
       }
+      s.catalog.recordInitialVersion(productId, actor, 'system', 'Demo data');
+      if (product.owner === 'SOH')
+        for (const site of ['sakeofhealth-in', 'sakeofhealth-com'])
+          s.db.run(
+            `INSERT INTO product_publications (id, product_id, channel_id, state, price_policy, published_version, sync_status,
+               created_at, updated_at) VALUES (?, ?, ?, 'published', 'central', 1, 'waiting', ?, ?)`,
+            id(),
+            productId,
+            channel[site]!,
+            now,
+            now,
+          );
     }
     // Model B: Nature Blends lets Ixitek sell its 100 g blend from Nature Blends stock.
     s.db.run(

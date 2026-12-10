@@ -36,6 +36,8 @@ export interface RouteOptions {
   auth?: AuthMode;
   /** Skip the CSRF header check (only for routes that do not rely on the session cookie). */
   csrf?: boolean;
+  /** Largest request body accepted, in bytes. Defaults to MAX_BODY_BYTES (1 MB). */
+  bodyLimit?: number;
 }
 
 export type Handler = (ctx: Ctx) => unknown;
@@ -57,7 +59,11 @@ export class Router {
       pattern,
       segments: pattern.split('/').filter(Boolean),
       handler,
-      options: { auth: options.auth ?? 'session', csrf: options.csrf ?? true },
+      options: {
+        auth: options.auth ?? 'session',
+        csrf: options.csrf ?? true,
+        bodyLimit: options.bodyLimit ?? MAX_BODY_BYTES,
+      },
     });
   }
 

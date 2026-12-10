@@ -424,7 +424,8 @@ export function Drawer({
 export interface Field {
   name: string;
   label: string;
-  type?: 'text' | 'number' | 'select' | 'textarea' | 'checkbox' | 'password' | 'email';
+  type?: 'text' | 'number' | 'select' | 'textarea' | 'checkbox' | 'password' | 'email' | 'date';
+  step?: string;
   options?: Array<{ value: string; label: string }>;
   required?: boolean;
   help?: string;
@@ -536,6 +537,7 @@ export function FormDialog({
                   value={values[f.name] ?? ''}
                   required={f.required}
                   min={f.min}
+                  step={f.step}
                   placeholder={f.placeholder}
                   autoComplete={f.type === 'password' ? 'new-password' : 'off'}
                   onChange={(e) => set(f.name, e.target.value)}

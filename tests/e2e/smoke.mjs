@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import { chromium } from 'playwright';
 
 const port = 4300 + Math.floor(Math.random() * 500);
@@ -54,6 +55,30 @@ async function waitReady() {
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`Server not ready in 20 s.\n${serverLog}`);
+}
+
+/** A real 2 × 2 PNG (blue), built with zlib so the browser can decode it. */
+function tinyPng() {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(2, 0);
+  header.writeUInt32BE(2, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const row = Buffer.from([0, 0x2f, 0x6f, 0xeb, 0x2f, 0x6f, 0xeb]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat([row, row]))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 const WORKSPACES = [
@@ -129,6 +154,42 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, 'desktop-order-drawer.png') });
 
+  // Product master: open a product, walk every tab, save an edit, upload an image.
+  await page.goto(`${base}/#/catalog`);
+  await page.getByRole('heading', { name: 'Catalogue', level: 1 }).waitFor();
+  await page.getByRole('row', { name: /UEOP-P\d+ Iron Gummies/ }).click();
+  await page.locator('.drawer').getByRole('tab', { name: 'Details' }).waitFor();
+  check(
+    /UEOP-P\d{3}/.test(await page.locator('.drawer-sub').innerText()),
+    'product code shows in the editor',
+  );
+  for (const tab of ['Variants and prices', 'Images', 'HSN and GST', 'Websites', 'History', 'Details']) {
+    await page.getByRole('tab', { name: tab }).click();
+    await page.waitForTimeout(150);
+  }
+  await page
+    .getByLabel('Short description')
+    .fill('Iron with folic acid in a lychee gummy. Edited by the smoke test.');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.locator('.toast', { hasText: 'Saved as version 2' }).waitFor();
+  await page.getByRole('tab', { name: 'Images' }).click();
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: tinyPng() });
+  await page.locator('.media-card img').first().waitFor();
+  const loaded = await page
+    .locator('.media-card img')
+    .first()
+    .evaluate((img) => img.complete && img.naturalWidth > 0);
+  check(loaded, 'uploaded image is served and displays');
+  await page.getByRole('tab', { name: 'Websites' }).click();
+  await page.getByText('Waiting for sync').first().waitFor();
+  await page.getByRole('tab', { name: 'History' }).click();
+  await page.getByRole('cell', { name: 'Added image front.png' }).waitFor();
+  await page.screenshot({ path: join(out, 'desktop-product-editor.png') });
+  await page.goto(`${base}/#/catalog`);
+  check((await page.locator('table img.thumb').count()) >= 1, 'catalogue list shows the main image');
+
   const mobile = await session(browser, { width: 390, height: 844 }, 'mobile');
   await mobile.page.getByRole('button', { name: 'Menu' }).click();
   await mobile.page.getByRole('link', { name: 'Inventory' }).click();
@@ -159,6 +220,8 @@ if (failures.length) {
   console.error(`E2E smoke test failed:\n- ${failures.join('\n- ')}`);
   exitCode = 1;
 } else {
-  console.log('E2E smoke test passed: sign-in, every workspace, order creation, desktop and mobile.');
+  console.log(
+    'E2E smoke test passed: sign-in, every workspace, order creation, product editor and image upload, desktop and mobile.',
+  );
 }
 process.exit(exitCode);

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { del, get, post, qs } from '../api.ts';
-import { money, n } from '../format.ts';
+import { ApiError, del, get, post, qs } from '../api.ts';
+import { n } from '../format.ts';
 import {
   Badge,
   Button,
+  Drawer,
   Empty,
   ErrorNote,
   FormDialog,
@@ -12,19 +13,43 @@ import {
   PageHeader,
   Search,
   Section,
+  Select,
   Table,
   useApp,
   useLoad,
 } from '../ui.tsx';
+import { ProductEditor, textToAttributes } from './ProductEditor.tsx';
 
-const CSV_TEMPLATE =
-  'sku_code,product_name,variant_name,barcode,uom,unit_cost,reorder_point,category,hsn_code\nSOH-ZINC-30,Zinc Gummies,30 gummies,,EA,165.00,30,Nutraceuticals,21069099';
+const CSV_TEMPLATE = [
+  'sku_code,product_name,variant_name,attributes,barcode,uom,category,brand,short_description,hsn_code,gst_rate,mrp,base_price,unit_cost,reorder_point',
+  'SOH-ZINC-30,Zinc Gummies,30 gummies,Flavour=Orange; Pack=30 gummies,,EA,Nutraceuticals / Gummies,Sake of Health,Daily zinc in an orange gummy,21069099,18,499,449,165.00,30',
+].join('\n');
+
+const STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'discontinued', label: 'Archived' },
+];
+
+function openProductId(): string | null {
+  return window.location.hash.replace(/^#\/?/, '').split('?')[0]!.split('/')[1] ?? null;
+}
 
 export function CatalogPage() {
   const app = useApp();
   const [q, setQ] = useState('');
-  const [dialog, setDialog] = useState<'product' | 'import' | 'mapping' | 'grant' | null>(null);
-  const skus = useLoad(() => get(`/api/v1/skus${qs({ q })}`), [q]);
+  const [status, setStatus] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [dialog, setDialog] = useState<'product' | 'import' | 'mapping' | 'grant' | 'categories' | null>(
+    null,
+  );
+  const products = useLoad(
+    () => get(`/api/v1/products${qs({ q, status, categoryId })}`),
+    [q, status, categoryId],
+  );
+  const skus = useLoad(() => get('/api/v1/skus'), []);
+  const categories = useLoad(() => get('/api/v1/categories'), []);
+  const duplicates = useLoad(() => get('/api/v1/catalog/duplicates'), []);
   const mappings = useLoad(() => get('/api/v1/channel-mappings'), []);
   const grants = useLoad(() => get('/api/v1/stock-sharing-grants'), []);
   const channels = useLoad(() => get('/api/v1/channels'), []);
@@ -35,59 +60,117 @@ export function CatalogPage() {
     ).entries(),
   ].map(([value, label]) => ({ value, label }));
   const manage = app.can('catalog.manage');
-  const skuRows = (skus.data?.items ?? []).filter(
-    (s: any) => !app.scope || !s.owner_business_id || s.owner_business_id === app.scope,
+  const openId = openProductId();
+  const productRows = (products.data?.items ?? []).filter(
+    (p: any) => !app.scope || !p.owner_business_id || p.owner_business_id === app.scope,
   );
+  const categoryOptions = (categories.data?.items ?? []).map((c: any) => ({ value: c.id, label: c.path }));
+  const reloadAll = () => {
+    products.reload();
+    skus.reload();
+    duplicates.reload();
+  };
+  const exportHref = `/api/v1/catalog/export${qs({ organizationId: orgOptions.length === 1 ? orgOptions[0]!.value : undefined })}`;
   return (
     <>
       <PageHeader
         title="Catalogue"
-        description="The central product and SKU master, how each website names the same SKU, and who may sell whose stock."
+        description="The master list of products. Each product has a permanent code, each variant a permanent SKU used on every website."
         actions={
-          manage ? (
-            <>
+          <>
+            {manage ? (
               <Button kind="primary" onClick={() => setDialog('product')}>
                 Add product
               </Button>
-              <Button onClick={() => setDialog('import')}>Import CSV</Button>
-            </>
-          ) : null
+            ) : null}
+            {manage ? <Button onClick={() => setDialog('import')}>Import CSV</Button> : null}
+            <a className="btn btn-secondary" href={exportHref} download>
+              Export CSV
+            </a>
+            <Button kind="quiet" onClick={() => setDialog('categories')}>
+              Categories
+            </Button>
+          </>
         }
       />
       <div className="filters">
-        <Search value={q} onChange={setQ} placeholder="SKU, product or barcode" />
+        <Search value={q} onChange={setQ} placeholder="Name, product code, SKU or barcode" />
+        <Select
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          options={STATUS_OPTIONS}
+          includeAll="Any status"
+        />
+        <Select
+          label="Category"
+          value={categoryId}
+          onChange={setCategoryId}
+          options={categoryOptions}
+          includeAll="All categories"
+        />
       </div>
-      <ErrorNote error={skus.error} />
-      {skus.loading && !skus.data ? (
+      {duplicates.data?.groups?.length ? (
+        <div className="note note-warn">
+          <strong>
+            {duplicates.data.groups.length === 1
+              ? 'One product name is used twice.'
+              : `${duplicates.data.groups.length} product names are used more than once.`}
+          </strong>{' '}
+          If they are the same physical product, open one and merge it into the other:{' '}
+          {duplicates.data.groups.map((g: any[]) => g.map((p) => p.product_code).join(' and ')).join('; ')}.
+        </div>
+      ) : null}
+      <ErrorNote error={products.error} />
+      {products.loading && !products.data ? (
         <Loading />
       ) : (
-        <Section title={`${n(skuRows.length)} SKUs`} flush>
+        <Section title={`${n(productRows.length)} products`} flush>
           <Table
-            rows={skuRows}
-            empty={<Empty title="No SKUs yet" hint="Add a product or import a CSV." />}
+            rows={productRows}
+            onRowClick={(row: any) => app.navigate(`catalog/${row.id}`)}
+            empty={<Empty title="No products yet" hint="Add a product or import a CSV." />}
             columns={[
-              { key: 'sku_code', label: 'SKU' },
-              { key: 'product_name', label: 'Product' },
-              { key: 'variant_name', label: 'Variant' },
-              { key: 'barcode', label: 'Barcode' },
-              { key: 'uom', label: 'Unit' },
               {
-                key: 'unit_cost_minor',
-                label: 'Unit cost',
-                align: 'right',
-                render: (r) => money(r.unit_cost_minor),
+                key: 'primary_image_url',
+                label: '',
+                width: '56px',
+                render: (r: any) =>
+                  r.primary_image_url ? (
+                    <img className="thumb" src={r.primary_image_url} alt="" loading="lazy" />
+                  ) : (
+                    <span className="thumb thumb-empty" aria-hidden="true" />
+                  ),
+              },
+              { key: 'product_code', label: 'Code', render: (r: any) => <code>{r.product_code}</code> },
+              { key: 'name', label: 'Product' },
+              { key: 'category_path', label: 'Category' },
+              {
+                key: 'skus',
+                label: 'SKUs',
+                render: (r: any) => r.skus.map((k: any) => k.sku_code).join(', '),
               },
               {
-                key: 'reorder_point',
-                label: 'Reorder point',
+                key: 'published_count',
+                label: 'Websites',
                 align: 'right',
-                render: (r) => n(r.reorder_point),
+                render: (r: any) => n(r.published_count),
               },
-              { key: 'status', label: 'Status', render: (r) => <Badge value={r.status} /> },
+              {
+                key: 'status',
+                label: 'Status',
+                render: (r: any) => (
+                  <Badge value={r.status} label={r.status === 'discontinued' ? 'Archived' : undefined} />
+                ),
+              },
+              { key: 'version', label: 'Version', align: 'right' },
             ]}
           />
         </Section>
       )}
+      {openId ? (
+        <ProductEditor productId={openId} onClose={() => app.navigate('catalog')} onChanged={reloadAll} />
+      ) : null}
 
       <Section
         title="Website SKU mappings"
@@ -179,7 +262,7 @@ export function CatalogPage() {
       {dialog === 'product' ? (
         <FormDialog
           title="Add product"
-          description="Creates the product with its first SKU. Add more variants later."
+          description="Creates the product with its first variant and gives it a permanent product code. Add descriptions, images and more variants after saving."
           fields={[
             {
               name: 'organizationId',
@@ -196,45 +279,77 @@ export function CatalogPage() {
               help: 'Leave empty for a product shared across the organization.',
             },
             { name: 'name', label: 'Product name', required: true },
-            { name: 'category', label: 'Category' },
-            { name: 'hsnCode', label: 'HSN code' },
-            { name: 'gstRatePercent', label: 'GST rate (%)', type: 'number', min: 0 },
-            { name: 'skuCode', label: 'SKU code', required: true },
-            { name: 'variantName', label: 'Variant' },
+            { name: 'categoryId', label: 'Category', type: 'select', options: categoryOptions },
+            { name: 'brand', label: 'Brand' },
+            { name: 'shortDescription', label: 'Short description' },
+            {
+              name: 'skuCode',
+              label: 'SKU code',
+              required: true,
+              help: 'Permanent. Use the same code on every website that sells this variant.',
+            },
+            { name: 'variantName', label: 'Variant name', placeholder: '30 gummies' },
+            {
+              name: 'attributes',
+              label: 'Variant attributes',
+              placeholder: 'Flavour=Orange; Pack=30 gummies',
+            },
             { name: 'barcode', label: 'Barcode' },
-            { name: 'unitCost', label: 'Unit cost (₹)', type: 'number', min: 0 },
+            ...(app.can('catalog.price')
+              ? [
+                  { name: 'price', label: 'Price (₹)', type: 'number' as const, min: 0, step: '0.01' },
+                  { name: 'mrp', label: 'MRP (₹)', type: 'number' as const, min: 0, step: '0.01' },
+                ]
+              : []),
+            { name: 'unitCost', label: 'Unit cost (₹)', type: 'number', min: 0, step: '0.01' },
             { name: 'reorderPoint', label: 'Reorder point', type: 'number', min: 0 },
           ]}
           submitLabel="Add product"
           onClose={() => setDialog(null)}
           onSubmit={async (v) => {
-            await post('/api/v1/products', {
+            const body = {
               organizationId: v.organizationId,
               ownerBusinessId: v.ownerBusinessId,
               name: v.name,
-              category: v.category,
-              hsnCode: v.hsnCode,
-              gstRatePercent: v.gstRatePercent,
+              categoryId: v.categoryId,
+              brand: v.brand,
+              shortDescription: v.shortDescription,
               skus: [
                 {
                   skuCode: v.skuCode,
                   variantName: v.variantName,
+                  attributes: textToAttributes(v.attributes),
                   barcode: v.barcode,
+                  basePriceMinor: v.price === undefined ? undefined : Math.round(v.price * 100),
+                  mrpMinor: v.mrp === undefined ? undefined : Math.round(v.mrp * 100),
                   unitCostMinor: v.unitCost === undefined ? undefined : Math.round(v.unitCost * 100),
                   reorderPoint: v.reorderPoint,
                 },
               ],
-            });
+            };
+            let created: any;
+            try {
+              created = await post('/api/v1/products', body);
+            } catch (err) {
+              if (
+                err instanceof ApiError &&
+                err.code === 'possible_duplicate' &&
+                window.confirm(`${err.message}\n\nCreate it anyway?`)
+              )
+                created = await post('/api/v1/products', { ...body, allowSimilarName: true });
+              else throw err;
+            }
             setDialog(null);
-            app.toast('Product added');
-            skus.reload();
+            app.toast(`Product ${created.product_code} added`);
+            reloadAll();
+            app.navigate(`catalog/${created.id}`);
           }}
         />
       ) : null}
       {dialog === 'import' ? (
         <FormDialog
-          title="Import SKUs from CSV"
-          description="Every row is checked first. If any row fails, nothing is imported and you get a row-by-row report."
+          title="Import products from CSV"
+          description="Every row is checked first. If any row fails, nothing is imported and you get a row-by-row report. Import only adds new products; a name or SKU that already exists is reported, never overwritten."
           fields={[
             {
               name: 'organizationId',
@@ -254,7 +369,7 @@ export function CatalogPage() {
               label: 'CSV content',
               type: 'textarea',
               required: true,
-              help: 'Columns: sku_code, product_name, variant_name, barcode, uom, unit_cost, reorder_point, category, hsn_code.',
+              help: 'Columns: sku_code and product_name are required. Optional: variant_name, attributes, barcode, uom, category, brand, manufacturer, short_description, description, hsn_code, gst_rate, mrp, base_price, unit_cost, reorder_point. Rows with the same product_name become variants of one product. Export CSV gives the same columns.',
             },
           ]}
           initial={{ csv: CSV_TEMPLATE }}
@@ -267,8 +382,18 @@ export function CatalogPage() {
               csv: v.csv,
             });
             setDialog(null);
-            app.toast(`Imported ${r.imported} SKUs`);
-            skus.reload();
+            app.toast(`Imported ${r.imported} SKUs in ${r.products} products`);
+            reloadAll();
+          }}
+        />
+      ) : null}
+      {dialog === 'categories' ? (
+        <CategoriesDialog
+          orgOptions={orgOptions}
+          onClose={() => setDialog(null)}
+          onChanged={() => {
+            categories.reload();
+            products.reload();
           }}
         />
       ) : null}
@@ -352,5 +477,78 @@ export function CatalogPage() {
         />
       ) : null}
     </>
+  );
+}
+
+function CategoriesDialog({
+  orgOptions,
+  onClose,
+  onChanged,
+}: {
+  orgOptions: Array<{ value: string; label: string }>;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const app = useApp();
+  const categories = useLoad(() => get('/api/v1/categories'), []);
+  const [adding, setAdding] = useState(false);
+  const rows = categories.data?.items ?? [];
+  if (adding)
+    return (
+      <FormDialog
+        title="Add category"
+        description="Categories have two levels: a category and its subcategories."
+        fields={[
+          {
+            name: 'organizationId',
+            label: 'Organization',
+            type: 'select',
+            required: true,
+            options: orgOptions,
+          },
+          { name: 'name', label: 'Name', required: true },
+          {
+            name: 'parentId',
+            label: 'Inside category',
+            type: 'select',
+            options: rows.filter((c: any) => !c.parent_id).map((c: any) => ({ value: c.id, label: c.name })),
+            help: 'Leave empty for a top-level category.',
+          },
+        ]}
+        submitLabel="Add category"
+        onClose={() => setAdding(false)}
+        onSubmit={async (v) => {
+          await post('/api/v1/categories', v);
+          app.toast('Category added');
+          setAdding(false);
+          categories.reload();
+          onChanged();
+        }}
+      />
+    );
+  return (
+    <Drawer
+      title="Categories"
+      subtitle="Shared by every business in the organization"
+      onClose={onClose}
+      actions={
+        app.can('catalog.manage') ? (
+          <Button kind="primary" onClick={() => setAdding(true)}>
+            Add category
+          </Button>
+        ) : null
+      }
+    >
+      <ErrorNote error={categories.error} />
+      <Table
+        rows={rows}
+        empty={<Empty title="No categories yet" />}
+        columns={[
+          { key: 'path', label: 'Category' },
+          { key: 'products', label: 'Products', align: 'right', render: (r: any) => n(r.products) },
+          { key: 'status', label: 'Status', render: (r: any) => <Badge value={r.status} /> },
+        ]}
+      />
+    </Drawer>
   );
 }

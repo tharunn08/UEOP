@@ -21,10 +21,12 @@ import {
 import type { Logger } from './platform/logger.ts';
 import { Metrics } from './platform/metrics.ts';
 import { migrate, pendingMigrations } from './platform/migrate.ts';
+import { serveMedia } from './platform/media.ts';
 import { findWebDir, serveStatic } from './platform/static.ts';
 import { listBackups } from './platform/backup.ts';
 import { registerAnalyticsRoutes } from './modules/analytics/routes.ts';
 import { registerAuditRoutes } from './modules/audit/routes.ts';
+import { CatalogService } from './modules/catalog/products.ts';
 import { registerCatalogRoutes } from './modules/catalog/routes.ts';
 import { AuthService } from './modules/identity/auth.ts';
 import { Authz } from './modules/identity/authz.ts';
@@ -76,6 +78,8 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
     config.secretKey ?? 'ueop-setup-required-placeholder-key-000000', // gitleaks:allow
     'channel-secrets',
   );
+  const catalog = new CatalogService(db);
+  catalog.ensureProductCodes();
   const authz = new Authz(db);
   const auth = new AuthService(db, config);
   const inventory = new InventoryService(db, config);
@@ -100,6 +104,7 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
     transfers,
     orders,
     integrations,
+    catalog,
   };
 
   if (
@@ -272,6 +277,10 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
     const path = url.pathname;
     const requestId = requestIdFrom(req);
     const baseHeaders: Record<string, string> = { ...securityHeaders(deployed), 'X-Request-Id': requestId };
+    if (path.startsWith('/media/')) {
+      serveMedia(config.dataDir, req, res, path, baseHeaders);
+      return;
+    }
     if (!path.startsWith('/api/')) {
       serveStatic(webDir, req, res, path, baseHeaders);
       return;
@@ -314,7 +323,7 @@ export function createApp(config: Config, log: Logger, existingDb?: Db): App {
         );
       }
       if (MUTATING.has(method)) {
-        ctx.rawBody = await readBody(req);
+        ctx.rawBody = await readBody(req, route.options.bodyLimit);
         const contentType = req.headers['content-type'] ?? '';
         if (ctx.rawBody.length && !contentType.toLowerCase().includes('application/json')) {
           throw new AppError(415, 'unsupported_media_type', 'Send JSON with Content-Type: application/json');
